@@ -34,8 +34,20 @@ class Connexions extends BaseConfig
     /** Bookings are accepted until the end of this day (Europe/London). */
     public string $closingDate = '2026-12-14';
 
-    /** Price of one ticket, in pounds. Must match the Stripe price (stripe.connexionsPriceId). */
-    public int $ticketPrice = 20;
+    /**
+     * Price of one ticket, in pounds, for girls and for boys. Each must match
+     * its Stripe price: stripe.connexionsGirlPriceId for girls and
+     * stripe.connexionsPriceId for boys.
+     *
+     * @var array{girl: int, boy: int}
+     */
+    public array $prices = ['girl' => 15, 'boy' => 20];
+
+    /** The usual price. A lower price above is shown as an offer, with this struck through. */
+    public int $fullPrice = 20;
+
+    /** Badge beside an offer price. */
+    public string $offerLabel = 'Limited offer';
 
     /** Most girl tickets, and most boy tickets, on one booking. */
     public int $maxPerGender = 5;
@@ -103,12 +115,20 @@ class Connexions extends BaseConfig
         }
     }
 
-    /** Card payment needs the Stripe key and the ticket price. Without them the form stays shut. */
+    /** Card payment needs the Stripe key and both ticket prices. Without them the form stays shut. */
     public function acceptsCard(): bool
+    {
+        return config('Stripe')->secretKey !== ''
+            && $this->stripePriceId('girl') !== ''
+            && $this->stripePriceId('boy') !== '';
+    }
+
+    /** The Stripe price ID for one ticket of this gender. */
+    public function stripePriceId(string $gender): string
     {
         $stripe = config('Stripe');
 
-        return $stripe->secretKey !== '' && $stripe->connexionsPriceId !== '';
+        return $gender === 'girl' ? $stripe->connexionsGirlPriceId : $stripe->connexionsPriceId;
     }
 
     /* =====================================================================
@@ -163,6 +183,27 @@ class Connexions extends BaseConfig
        Tickets
     ===================================================================== */
 
+    public function priceFor(string $gender): int
+    {
+        return (int) $this->prices[$gender];
+    }
+
+    /** True when this gender's tickets are below the usual price. */
+    public function isOffer(string $gender): bool
+    {
+        return $this->priceFor($gender) < $this->fullPrice;
+    }
+
+    /** "Girls £15, boys £20", or "£20 per person" when both pay the same. */
+    public function pricesLine(): string
+    {
+        if ($this->priceFor('girl') === $this->priceFor('boy')) {
+            return '£' . $this->priceFor('girl') . ' per person';
+        }
+
+        return 'Girls £' . $this->priceFor('girl') . ', boys £' . $this->priceFor('boy');
+    }
+
     /** "2 girls and 1 boy" */
     public function ticketsLabel(int $girls, int $boys): string
     {
@@ -171,6 +212,22 @@ class Connexions extends BaseConfig
         foreach (['girl' => $girls, 'boy' => $boys] as $gender => $n) {
             if ($n > 0) {
                 $parts[] = $n . ' ' . strtolower($this->genders[$gender][$n === 1 ? 'one' : 'many']);
+            }
+        }
+
+        return implode(' and ', $parts);
+    }
+
+    /** A booking's tickets at the prices it was made at: "2 girls × £15 and 1 boy × £20". */
+    public function priceLines(array $booking): string
+    {
+        $parts = [];
+
+        foreach (['girl', 'boy'] as $gender) {
+            $n = (int) $booking[$gender . '_tickets'];
+            if ($n > 0) {
+                $parts[] = $this->ticketsLabel($gender === 'girl' ? $n : 0, $gender === 'boy' ? $n : 0)
+                    . ' × £' . number_format((float) $booking[$gender . '_ticket_price']);
             }
         }
 

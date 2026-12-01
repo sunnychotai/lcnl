@@ -30,6 +30,9 @@ $cnxWhen = match (true) {
             srcset="<?= base_url($cnx->flier . '-480.webp') ?> 480w, <?= base_url($cnx->flier . '-854.webp') ?> 854w"
             sizes="(min-width: 992px) 25vw, (min-width: 768px) 33vw, 100vw"
             width="480" height="720" loading="lazy" decoding="async" alt="">
+          <?php if ($cnx->isOffer('girl')): ?>
+            <span class="cnx-feature-sticker"><?= esc($cnx->offerLabel) ?><strong>Girls &pound;<?= esc($cnx->priceFor('girl')) ?></strong></span>
+          <?php endif; ?>
         </a>
       </div>
 
@@ -50,7 +53,14 @@ $cnxWhen = match (true) {
             <li><i class="bi bi-calendar-event" aria-hidden="true"></i><span><strong><?= esc((new DateTimeImmutable($cnx->eventDate))->format('l j F')) ?></strong></span></li>
             <li><i class="bi bi-clock" aria-hidden="true"></i><span><?= esc($cnx->times) ?></span></li>
             <li><i class="bi bi-geo-alt" aria-hidden="true"></i><span><?= esc($cnx->venue['name']) ?>, <?= esc($cnx->venue['postcode']) ?></span></li>
-            <li><i class="bi bi-ticket-perforated" aria-hidden="true"></i><span><strong>&pound;<?= esc($cnx->ticketPrice) ?></strong> per person &middot; welcome drink and nibbles</span></li>
+            <li><i class="bi bi-ticket-perforated" aria-hidden="true"></i><span>
+              <?php if ($cnx->isOffer('girl')): ?>
+                <strong><?= esc($cnx->offerLabel) ?>: girls &pound;<?= esc($cnx->priceFor('girl')) ?></strong>
+                <s><span class="visually-hidden">usually </span>&pound;<?= esc($cnx->fullPrice) ?></s> &middot; boys &pound;<?= esc($cnx->priceFor('boy')) ?>
+              <?php else: ?>
+                <strong><?= esc($cnx->pricesLine()) ?></strong>
+              <?php endif; ?>
+              &middot; welcome drink and nibbles</span></li>
           </ul>
 
           <div class="d-flex flex-wrap align-items-center gap-3 mt-4">

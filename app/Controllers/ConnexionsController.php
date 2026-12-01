@@ -144,9 +144,8 @@ class ConnexionsController extends BaseController
                 : redirect()->back()->withInput()->with('errors', ['tickets' => $problem . ' Please choose fewer tickets.']);
         }
 
-        $clean  = static fn($v): string => trim(preg_replace('/\s+/', ' ', (string) $v));
-        $tickets = $counts['girl'] + $counts['boy'];
-        $db      = db_connect();
+        $clean = static fn($v): string => trim(preg_replace('/\s+/', ' ', (string) $v));
+        $db    = db_connect();
 
         $db->transStart();
 
@@ -161,8 +160,7 @@ class ConnexionsController extends BaseController
             'privacy_consent'       => 1,
             'girl_tickets'          => $counts['girl'],
             'boy_tickets'           => $counts['boy'],
-            'ticket_price'          => $this->config->ticketPrice,
-            'amount'                => $tickets * $this->config->ticketPrice,
+            ...$this->service->pricing($counts['girl'], $counts['boy']),
             'pay_token'             => $this->bookings->generatePayToken(),
             'hold_until'            => date('Y-m-d H:i:s', time() + $this->config->holdMinutes * MINUTE),
             'status'                => 'pending',
@@ -341,8 +339,8 @@ class ConnexionsController extends BaseController
         return array_merge([
             'title'           => 'Connexions – Singles Mix & Mingle – ' . $this->config->eventLabel(),
             'metaDescription' => 'Connexions Singles Mix & Mingle for Gujarati singles aged 25–40, ' . $this->config->eventLabel()
-                . ' at ' . $this->config->venue['name'] . '. £' . $this->config->ticketPrice
-                . ' per person including a welcome drink and nibbles. Book online.',
+                . ' at ' . $this->config->venue['name'] . '. ' . $this->config->pricesLine()
+                . ', including a welcome drink and nibbles. Book online.',
             'config'          => $this->config,
             'isOpen'          => $this->isOpen(),
             'isFull'          => $this->service->isFull(),

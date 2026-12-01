@@ -58,11 +58,15 @@ final class ConnexionsTest extends CIUnitTestCase
         ]);
         $this->setConfig('Stripe', [
             'secretKey'         => 'sk_test_fake',
-            'connexionsPriceId' => 'price_test_connexions',
-            'webhookSecret'     => self::WEBHOOK_SECRET,
+            'connexionsPriceId'     => 'price_test_connexions',
+            'connexionsGirlPriceId' => 'price_test_connexions_girl',
+            'webhookSecret'         => self::WEBHOOK_SECRET,
         ]);
+        // Girls £15 (the limited offer), boys £20.
+        $this->setConfig('Connexions', ['prices' => ['girl' => 15, 'boy' => 20], 'fullPrice' => 20]);
 
         $this->stripe = new FakeStripeService();
+        $this->stripe->unitAmounts = ['price_test_connexions_girl' => 1500, 'price_test_connexions' => 2000];
         Services::injectMock('stripe', $this->stripe);
 
         $forge = \Config\Database::forge($this->DBGroup);
@@ -73,6 +77,8 @@ final class ConnexionsTest extends CIUnitTestCase
 
         require_once APPPATH . 'Database/Migrations/2026-11-25-120000_CreateConnexionsBookings.php';
         (new \App\Database\Migrations\CreateConnexionsBookings($forge))->up();
+        require_once APPPATH . 'Database/Migrations/2026-12-01-120000_ConnexionsPricePerGender.php';
+        (new \App\Database\Migrations\ConnexionsPricePerGender($forge))->up();
 
         $text = ['type' => 'TEXT', 'null' => true];
 
@@ -160,8 +166,9 @@ final class ConnexionsTest extends CIUnitTestCase
             'privacy_consent'       => 1,
             'girl_tickets'          => $girls,
             'boy_tickets'           => $boys,
-            'ticket_price'          => 20,
-            'amount'                => 20 * count($attendees),
+            'girl_ticket_price'     => 15,
+            'boy_ticket_price'      => 20,
+            'amount'                => 15 * $girls + 20 * $boys,
             'pay_token'             => $model->generatePayToken(),
             'hold_until'            => date('Y-m-d H:i:s', time() + 3600),
             'status'                => 'pending',
@@ -224,7 +231,10 @@ final class ConnexionsTest extends CIUnitTestCase
         $this->assertSame('pending', $booking['status']);
         $this->assertSame('2', (string) $booking['girl_tickets']);
         $this->assertSame('1', (string) $booking['boy_tickets']);
-        $this->assertSame(60.0, (float) $booking['amount']);
+        // Two girls at the £15 offer, one boy at £20.
+        $this->assertSame(15.0, (float) $booking['girl_ticket_price']);
+        $this->assertSame(20.0, (float) $booking['boy_ticket_price']);
+        $this->assertSame(50.0, (float) $booking['amount']);
         $this->assertSame('1', (string) $booking['is_member']);
         $this->assertSame('cs_test_1', $booking['stripe_checkout_session_id']);
         $this->assertGreaterThan(date('Y-m-d H:i:s'), $booking['hold_until']);
@@ -234,14 +244,37 @@ final class ConnexionsTest extends CIUnitTestCase
         $this->assertSame(['girl', 'girl', 'boy'], array_column($attendees, 'gender'));
 
         $params = $this->stripe->created[0];
-        $this->assertSame('price_test_connexions', $params['line_items'][0]['price']);
-        $this->assertSame(3, $params['line_items'][0]['quantity']);
+        $this->assertSame([
+            ['price' => 'price_test_connexions_girl', 'quantity' => 2],
+            ['price' => 'price_test_connexions', 'quantity' => 1],
+        ], $params['line_items']);
         $this->assertSame('connexions', $params['metadata']['purpose']);
         $this->assertSame((string) $booking['id'], $params['metadata']['booking_id']);
         $this->assertSame('priya@example.com', $params['customer_email']);
 
         // Nobody is emailed until it is paid.
         $this->assertSame(0, $this->db->table('email_queue')->countAllResults());
+    }
+
+    public function testBoysOnlyBookingHasOneLineAtTheBoysPrice(): void
+    {
+        $this->post('connexions', $this->form(['girl_tickets' => '0', 'boy_tickets' => '2', 'attendees' => ['boy' => [
+            2 => $this->attendee('Dev', 'Lakhani', 'dev@example.com'),
+        ]]]));
+
+        $this->assertSame(40.0, (float) (new ConnexionsBookingModel())->first()['amount']);
+        $this->assertSame([['price' => 'price_test_connexions', 'quantity' => 2]], $this->stripe->created[0]['line_items']);
+    }
+
+    public function testThePageShowsTheGirlsLimitedOffer(): void
+    {
+        $page = $this->get('connexions');
+        $page->assertOK();
+        $html = $page->getBody();
+        $this->assertStringContainsString('Limited offer', $html);
+        // The band over the flier's printed £20, and the prices the running total uses.
+        $this->assertStringContainsString('Girls £15 · Boys £20', $html);
+        $this->assertStringContainsString('var price  = {"girl":15,"boy":20};', $html);
     }
 
     public function testEveryTicketNeedsFullAttendeeDetails(): void
@@ -313,7 +346,11 @@ final class ConnexionsTest extends CIUnitTestCase
         $this->get('connexions')->assertSee('Booking opens soon');
         $this->post('connexions', $this->form())->assertRedirectTo(site_url('connexions'));
 
-        $this->setConfig('Stripe', ['connexionsPriceId' => 'price_test_connexions']);
+        // The girls' price is needed too, or girls would be charged the boys' price.
+        $this->setConfig('Stripe', ['connexionsPriceId' => 'price_test_connexions', 'connexionsGirlPriceId' => '']);
+        $this->get('connexions')->assertSee('Booking opens soon');
+
+        $this->setConfig('Stripe', ['connexionsGirlPriceId' => 'price_test_connexions_girl']);
         $this->setConfig('Connexions', ['closingDate' => '2000-01-01']);
         $this->get('connexions')->assertSee('Online booking has closed');
         $this->assertSame(0, (new ConnexionsBookingModel())->countAllResults());
@@ -339,7 +376,7 @@ final class ConnexionsTest extends CIUnitTestCase
     {
         $this->post('connexions', $this->form());
         $booking = (new ConnexionsBookingModel())->first();
-        $session = $this->stripe->complete('cs_test_1', 6000);
+        $session = $this->stripe->complete('cs_test_1', 5000);
 
         $this->get('connexions/paid?session_id=cs_test_1')->assertRedirectTo(site_url('connexions/thank-you'));
 
@@ -358,7 +395,8 @@ final class ConnexionsTest extends CIUnitTestCase
         $this->assertSame(['mira@example.com', 'raj@example.com'], $to);
 
         $confirmed = $this->db->table('email_queue')->where('type', 'connexions_booking_confirmed')->get()->getRowArray()['body_html'];
-        foreach (['Thank you for booking', 'no refunds', 'bring this confirmation email', 'Mira', 'Kotecha', $booking['booking_ref']] as $text) {
+        foreach (['Thank you for booking', 'no refunds', 'bring this confirmation email', 'Mira', 'Kotecha', $booking['booking_ref'],
+            '£50 (2 girls × £15 and 1 boy × £20)'] as $text) {
             $this->assertStringContainsString($text, $confirmed);
         }
 
@@ -380,7 +418,7 @@ final class ConnexionsTest extends CIUnitTestCase
         $this->post('connexions', $this->form());
         $id = (int) (new ConnexionsBookingModel())->first()['id'];
 
-        $this->webhook('checkout.session.completed', $this->stripe->complete('cs_test_1', 6000), 'evt_paid')->assertStatus(200);
+        $this->webhook('checkout.session.completed', $this->stripe->complete('cs_test_1', 5000), 'evt_paid')->assertStatus(200);
 
         $this->assertSame('paid', $this->find($id)['status']);
         $this->assertSame('ok', $this->db->table('stripe_webhook_events')->get()->getRowArray()['process_status']);
@@ -431,6 +469,45 @@ final class ConnexionsTest extends CIUnitTestCase
         $this->get('connexions/pay/' . $token)->assertRedirectTo(site_url('connexions/thank-you'));
         $this->assertStringContainsString('only 1 place left for girls', session('error'));
         $this->assertCount(1, $this->stripe->created);
+    }
+
+    public function testAnUnpaidBookingFromBeforeTheOfferPaysTheOfferPrice(): void
+    {
+        // Two girls booked at £20 each, with that £40 Checkout still open.
+        $id = $this->booking(['girl_ticket_price' => 20, 'amount' => 40, 'stripe_checkout_session_id' => 'cs_old'],
+            [['girl', 'a@example.com'], ['girl', 'b@example.com']]);
+        $this->stripe->sessions['cs_old'] = [
+            'id' => 'cs_old', 'object' => 'checkout.session', 'status' => 'open', 'payment_status' => 'unpaid',
+            'url' => 'https://checkout.stripe.test/cs_old', 'amount_total' => 4000, 'currency' => 'gbp',
+            'payment_intent' => null, 'metadata' => ['purpose' => 'connexions', 'booking_id' => (string) $id],
+        ];
+
+        $this->get('connexions/pay/' . $this->find($id)['pay_token'])->assertRedirectTo('https://checkout.stripe.test/cs_test_1');
+
+        $row = $this->find($id);
+        $this->assertSame(30.0, (float) $row['amount']);
+        $this->assertSame(15.0, (float) $row['girl_ticket_price']);
+        $this->assertSame('cs_test_1', $row['stripe_checkout_session_id']);
+        $this->assertSame('expired', $this->stripe->sessions['cs_old']['status']);
+
+        // The old Checkout's "expired" webhook doesn't tell the booker their booking failed.
+        $this->webhook('checkout.session.expired', $this->stripe->sessions['cs_old'])->assertStatus(200);
+        $this->assertSame(0, $this->queued('connexions_payment_incomplete'));
+
+        // And the new one, at £30, confirms it.
+        $this->webhook('checkout.session.completed', $this->stripe->complete('cs_test_1', 3000))->assertStatus(200);
+        $this->assertSame('paid', $this->find($id)['status']);
+    }
+
+    public function testAPaidBookingKeepsThePriceItWasPaidAt(): void
+    {
+        $id = $this->paidBooking([['girl', 'a@example.com']]);
+        (new ConnexionsBookingModel())->update($id, ['girl_ticket_price' => 20, 'amount' => 20]);
+
+        $this->get('connexions/pay/' . $this->find($id)['pay_token']);
+
+        $this->assertSame(20.0, (float) $this->find($id)['amount']);
+        $this->assertCount(0, $this->stripe->created);
     }
 
     public function testPayLinkForAPaidOrUnknownBookingDoesNotCharge(): void
@@ -554,6 +631,7 @@ final class ConnexionsTest extends CIUnitTestCase
         $banner = view('connexions/_home_banner');
         $this->assertStringContainsString('Singles Mix &amp; Mingle', $banner);
         $this->assertStringContainsString('Book your place', $banner);
+        $this->assertStringContainsString('Limited offer: girls &pound;15', $banner);
 
         $this->setConfig('Connexions', ['eventDate' => '2000-01-01', 'closingDate' => '2000-01-01']);
         $this->assertStringNotContainsString('connexions-feature', view('connexions/_home_banner'));

@@ -33,8 +33,9 @@ $badges = [
   <?php if (! $config->acceptsCard()): ?>
     <div class="alert alert-warning">
       <i class="bi bi-exclamation-triangle-fill me-1"></i>
-      <strong>Online booking is switched off</strong>: set <code>stripe.connexionsPriceId</code> (and the Stripe keys) in
-      <code>.env</code> to open it.
+      <strong>Online booking is switched off</strong>: set <code>stripe.connexionsGirlPriceId</code> (the
+      &pound;<?= esc($config->priceFor('girl')) ?> girls&rsquo; price), <code>stripe.connexionsPriceId</code> (the
+      &pound;<?= esc($config->priceFor('boy')) ?> boys&rsquo; price) and the Stripe keys in <code>.env</code> to open it.
     </div>
   <?php endif; ?>
 
@@ -205,8 +206,11 @@ $badges = [
       <h2 class="h6 fw-bold text-brand">How this works</h2>
       <ul class="mb-0">
         <li>Public page: <a href="<?= esc(site_url($config->slug)) ?>"><?= esc(site_url($config->slug)) ?></a>.
-          &pound;<?= esc($config->ticketPrice) ?> a ticket, up to <?= esc($config->maxPerGender) ?> girl and
-          <?= esc($config->maxPerGender) ?> boy tickets per booking, paid by card through Stripe.</li>
+          <?= esc($config->pricesLine()) ?> a ticket<?= $config->isOffer('girl') ? ' (girls&rsquo; ' . esc(strtolower($config->offerLabel)) . ')' : '' ?>,
+          up to <?= esc($config->maxPerGender) ?> girl and
+          <?= esc($config->maxPerGender) ?> boy tickets per booking, paid by card through Stripe
+          (girls: <code>stripe.connexionsGirlPriceId</code>, boys: <code>stripe.connexionsPriceId</code>).
+          An unpaid booking made at an older price is charged today&rsquo;s price when the booker pays.</li>
         <li>Online booking closes at midnight on <strong><?= esc($config->closingLabel()) ?></strong>, or when places run out:
           <?= $config->capacity['girl'] > 0 ? esc($config->capacity['girl']) . ' girls' : 'no limit for girls' ?> and
           <?= $config->capacity['boy'] > 0 ? esc($config->capacity['boy']) . ' boys' : 'no limit for boys' ?>

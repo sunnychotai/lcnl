@@ -4189,6 +4189,77 @@
     padding: .6rem .9rem;
 }
 
+/* Girls' limited offer: badge beside the price. */
+.cnx-offer-badge {
+    display: inline-block;
+    padding: .1rem .5rem;
+    border-radius: 999px;
+    background: #c2412d;
+    color: #fff;
+    font-size: .75rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+    vertical-align: .1em;
+}
+
+/* The printed flier says £20 for everyone: a band over that line with today's prices. */
+.cnx-flier {
+    position: relative;
+    container-type: inline-size;
+}
+
+.cnx-flier-prices {
+    position: absolute;
+    left: 14%;
+    right: 14%;
+    top: 77%;
+    height: 8.5%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: #8f1f33;
+    color: #fff;
+    font-weight: 700;
+    font-size: 5.2cqi;
+    line-height: 1.15;
+    box-shadow: 0 4px 14px rgba(94, 22, 48, .35);
+}
+
+.cnx-flier-offer {
+    font-size: .6em;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: #ffd9b0;
+}
+
+/* Home banner: the flier is cropped there, so a corner sticker instead. */
+.cnx-feature-sticker {
+    position: absolute;
+    left: .75rem;
+    bottom: .75rem;
+    display: flex;
+    flex-direction: column;
+    padding: .45rem .8rem;
+    border-radius: var(--radius);
+    background: #8f1f33;
+    color: #ffd9b0;
+    font-size: .7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    line-height: 1.2;
+    box-shadow: 0 6px 18px rgba(94, 22, 48, .35);
+}
+
+.cnx-feature-sticker strong {
+    color: #fff;
+    font-size: 1.15rem;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
 /* One box per ticket holder. */
 .cnx-attendee {
     border: 1px solid rgba(0, 0, 0, .1);
