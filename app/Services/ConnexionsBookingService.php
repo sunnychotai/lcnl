@@ -121,6 +121,10 @@ class ConnexionsBookingService
             return null;
         }
 
+        // An unpaid booking pays today's prices: one made before the girls'
+        // offer gets it too.
+        $booking = $this->reprice($booking);
+
         // Reuse the open session, so two tabs or a double click never become
         // two payments.
         if (! empty($booking['stripe_checkout_session_id'])) {
@@ -134,7 +138,15 @@ class ConnexionsBookingService
                 }
 
                 if ($existing->status === 'open' && ! empty($existing->url)) {
-                    return $existing->url;
+                    if ((int) $existing->amount_total === $this->pence($booking['amount'])) {
+                        return $existing->url;
+                    }
+
+                    // Opened at the old price: close it so it can't be paid,
+                    // and open one at the new price. Unlinked first, so its
+                    // "expired" webhook doesn't email the booker.
+                    $this->bookings->update($booking['id'], ['stripe_checkout_session_id' => null]);
+                    $this->stripe->expireCheckoutSession($existing->id);
                 }
             } catch (\Throwable $e) {
                 // Gone or from the other mode (test/live): start afresh.
@@ -165,10 +177,7 @@ class ConnexionsBookingService
 
         $session = $this->stripe->createCheckoutSession([
             'mode'                => 'payment',
-            'line_items'          => [[
-                'price'    => config('Stripe')->connexionsPriceId,
-                'quantity' => (int) $booking['girl_tickets'] + (int) $booking['boy_tickets'],
-            ]],
+            'line_items'          => $this->lineItems($booking),
             'customer_email'      => $booking['email'],
             'client_reference_id' => $booking['booking_ref'],
             'metadata'            => $metadata,
@@ -190,6 +199,61 @@ class ConnexionsBookingService
         ]);
 
         return $session->url;
+    }
+
+    /**
+     * What these tickets cost at today's prices, as booking columns.
+     *
+     * @return array{girl_ticket_price: int, boy_ticket_price: int, amount: int}
+     */
+    public function pricing(int $girls, int $boys): array
+    {
+        $girlPrice = $this->config->priceFor('girl');
+        $boyPrice  = $this->config->priceFor('boy');
+
+        return [
+            'girl_ticket_price' => $girlPrice,
+            'boy_ticket_price'  => $boyPrice,
+            'amount'            => $girls * $girlPrice + $boys * $boyPrice,
+        ];
+    }
+
+    /** One Checkout line per gender booked, each at its own Stripe price. */
+    public function lineItems(array $booking): array
+    {
+        $lines = [];
+
+        foreach (['girl', 'boy'] as $g) {
+            if ((int) $booking[$g . '_tickets'] > 0) {
+                $lines[] = [
+                    'price'    => $this->config->stripePriceId($g),
+                    'quantity' => (int) $booking[$g . '_tickets'],
+                ];
+            }
+        }
+
+        return $lines;
+    }
+
+    /** Bring an unpaid booking up to today's prices. Paid ones are left as they are. */
+    private function reprice(array $booking): array
+    {
+        $now = $this->pricing((int) $booking['girl_tickets'], (int) $booking['boy_tickets']);
+
+        if ($this->pence($booking['amount']) === $this->pence($now['amount'])
+            && (float) $booking['girl_ticket_price'] === (float) $now['girl_ticket_price']
+            && (float) $booking['boy_ticket_price'] === (float) $now['boy_ticket_price']) {
+            return $booking;
+        }
+
+        $this->bookings->update($booking['id'], $now);
+
+        return $this->bookings->find($booking['id']);
+    }
+
+    private function pence($pounds): int
+    {
+        return (int) round((float) $pounds * 100);
     }
 
     /** The payer is back from Checkout: settle it now rather than wait for the webhook. */
@@ -218,7 +282,7 @@ class ConnexionsBookingService
                 : ($session->payment_intent->id ?? null),
         ];
 
-        $expected = (int) round((float) $booking['amount'] * 100);
+        $expected = $this->pence($booking['amount']);
         $problem  = match (true) {
             (int) $session->amount_total !== $expected || strtolower((string) $session->currency) !== 'gbp'
                 => 'Card payment of ' . strtoupper((string) $session->currency) . ' ' . number_format($session->amount_total / 100, 2)
@@ -264,7 +328,8 @@ class ConnexionsBookingService
             ->countAllResults() > 0;
 
         if (! $alreadySent) {
-            $this->emailBooker($booking, 'connexions_payment_incomplete',
+            // The email quotes the amount: today's, which the pay link will charge.
+            $this->emailBooker($this->reprice($booking), 'connexions_payment_incomplete',
                 'Connexions – your booking was not completed');
         }
     }

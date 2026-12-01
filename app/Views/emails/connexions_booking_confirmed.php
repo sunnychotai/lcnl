@@ -20,8 +20,7 @@ $rows  = [
     'Eligibility' => 'Confirmed: everyone booked for is a Gujarati single aged 25–40',
     'Girl tickets' => (int) $booking['girl_tickets'],
     'Boy tickets'  => (int) $booking['boy_tickets'],
-    'Total paid'   => $pound($booking['amount']) . ' (' . ((int) $booking['girl_tickets'] + (int) $booking['boy_tickets'])
-        . ' × ' . $pound($booking['ticket_price']) . ')',
+    'Total paid'   => $pound($booking['amount']) . ' (' . $config->priceLines($booking) . ')',
 ];
 ?>
 

@@ -14,7 +14,8 @@ class ConnexionsBookingModel extends Model
 
     protected $allowedFields = [
         'booking_ref', 'first_name', 'last_name', 'email', 'phone', 'is_member',
-        'eligibility_confirmed', 'privacy_consent', 'girl_tickets', 'boy_tickets', 'ticket_price', 'amount',
+        'eligibility_confirmed', 'privacy_consent', 'girl_tickets', 'boy_tickets',
+        'girl_ticket_price', 'boy_ticket_price', 'amount',
         'pay_token', 'stripe_checkout_session_id', 'stripe_payment_intent_id', 'hold_until',
         'payment_received', 'payment_received_at', 'payment_marked_by', 'confirmed_sent_at',
         'status', 'cancelled_at', 'admin_notes', 'ip_address',

@@ -11,7 +11,6 @@
 $paid      = ! empty($booking['payment_received']);
 $cancelled = $booking['status'] === 'cancelled';
 $amount    = '&pound;' . esc(number_format((float) $booking['amount']));
-$tickets   = $config->ticketsLabel((int) $booking['girl_tickets'], (int) $booking['boy_tickets']);
 ?>
 
 <?= view('partials/page_header', [
@@ -95,7 +94,7 @@ $tickets   = $config->ticketsLabel((int) $booking['girl_tickets'], (int) $bookin
             <dd class="col-sm-8"><?= ! empty($booking['is_member']) ? 'Yes' : 'No' ?></dd>
 
             <dt class="col-sm-4">Tickets</dt>
-            <dd class="col-sm-8"><?= esc($tickets) ?> &times; &pound;<?= esc(number_format((float) $booking['ticket_price'])) ?></dd>
+            <dd class="col-sm-8"><?= esc($config->priceLines($booking)) ?></dd>
 
             <dt class="col-sm-4">Total</dt>
             <dd class="col-sm-8 fw-bold">

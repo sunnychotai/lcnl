@@ -29,6 +29,12 @@ class StripeService
     }
 
     /** Link to a payment in the Stripe dashboard, for admins. */
+    /** Close an open Checkout so it can no longer be paid. */
+    public function expireCheckoutSession(string $id): Session
+    {
+        return $this->client->checkout->sessions->expire($id);
+    }
+
     public static function dashboardPaymentUrl(string $paymentIntentId): string
     {
         $test = str_starts_with(config('Stripe')->secretKey, 'sk_test_');

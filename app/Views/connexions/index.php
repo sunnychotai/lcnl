@@ -19,7 +19,6 @@ $fieldError = static function (string $field) use ($errors): string {
     : '';
 };
 
-$price = $config->ticketPrice;
 $max   = $config->maxPerGender;
 $flier = static fn(int $w): string => base_url($config->flier . '-' . $w . '.webp');
 
@@ -28,6 +27,16 @@ $maxFor = [];
 foreach (['girl', 'boy'] as $g) {
   $maxFor[$g] = $placesLeft[$g] === null ? $max : min($max, $placesLeft[$g]);
 }
+
+// "£15 £20 Limited offer", the usual price struck through, or just "£20".
+$priceHtml = static function (string $g) use ($config): string {
+  $html = '<strong>&pound;' . $config->priceFor($g) . '</strong>';
+
+  return $config->isOffer($g)
+    ? $html . ' <s class="text-muted"><span class="visually-hidden">usually </span>&pound;' . $config->fullPrice . '</s>'
+      . ' <span class="cnx-offer-badge">' . esc($config->offerLabel) . '</span>'
+    : $html;
+};
 
 $attendeeFields = [
   'first_name' => ['label' => 'First name', 'type' => 'text', 'max' => 100, 'auto' => 'off', 'col' => 'col-sm-6'],
@@ -41,7 +50,10 @@ $attendeeFields = [
 <div class="mela-hero-pills justify-content-start">
   <span class="pill"><i class="bi bi-calendar-event"></i> <?= esc($config->eventLabel()) ?></span>
   <span class="pill"><i class="bi bi-clock"></i> <?= esc($config->times) ?></span>
-  <span class="pill is-accent"><i class="bi bi-ticket-perforated"></i> &pound;<?= esc($price) ?> per person</span>
+  <?php foreach (['girl', 'boy'] as $g): ?>
+    <span class="pill<?= $config->isOffer($g) ? ' is-accent' : '' ?>"><i class="bi bi-ticket-perforated"></i>
+      <?= esc($config->genders[$g]['many']) ?> &pound;<?= esc($config->priceFor($g)) ?><?= $config->isOffer($g) ? ' &middot; ' . esc($config->offerLabel) : '' ?></span>
+  <?php endforeach; ?>
 </div>
 <?php $headerExtra = ob_get_clean(); ?>
 <?= view('partials/page_header', [
@@ -79,11 +91,18 @@ $attendeeFields = [
       <!-- ======================= The event ======================= -->
       <div class="row g-4 align-items-start mb-4">
         <div class="col-md-5">
-          <a href="<?= base_url($config->flier . '.jpg') ?>" target="_blank" rel="noopener" class="chopda-flier"
+          <a href="<?= base_url($config->flier . '.jpg') ?>" target="_blank" rel="noopener" class="chopda-flier cnx-flier"
             title="Open the full-size flier">
             <img src="<?= $flier(480) ?>" srcset="<?= $flier(480) ?> 480w, <?= $flier(854) ?> 854w"
               sizes="(min-width: 768px) 40vw, 100vw" width="480" height="720" decoding="async"
-              alt="Connexions Singles Mix &amp; Mingle flier: <?= esc($config->eventLabel(), 'attr') ?>, <?= esc($config->times, 'attr') ?>, at <?= esc($config->venueLine(), 'attr') ?>. &pound;<?= esc($price, 'attr') ?> per person including a welcome drink and nibbles. Ages 25 to 40. Registration from <?= esc($config->registrationFrom, 'attr') ?>.">
+              alt="Connexions Singles Mix &amp; Mingle flier: <?= esc($config->eventLabel(), 'attr') ?>, <?= esc($config->times, 'attr') ?>, at <?= esc($config->venueLine(), 'attr') ?>. <?= esc($config->pricesLine(), 'attr') ?>, including a welcome drink and nibbles. Ages 25 to 40. Registration from <?= esc($config->registrationFrom, 'attr') ?>.">
+            <?php if ($config->isOffer('girl')): ?>
+              <?php /* The printed flier says £20 for everyone; cover that line with today's prices. */ ?>
+              <span class="cnx-flier-prices" aria-hidden="true">
+                <span class="cnx-flier-offer"><?= esc($config->offerLabel) ?></span>
+                <span>Girls &pound;<?= esc($config->priceFor('girl')) ?> &middot; Boys &pound;<?= esc($config->priceFor('boy')) ?></span>
+              </span>
+            <?php endif; ?>
           </a>
           <p class="small text-muted text-center mt-2 mb-0">
             <i class="bi bi-arrows-fullscreen me-1"></i>Tap the flier to see it full size
@@ -122,7 +141,11 @@ $attendeeFields = [
             <div class="mela-fact">
               <i class="bi bi-ticket-perforated"></i>
               <span class="label">Tickets</span>
-              <span class="value">&pound;<?= esc($price) ?> per person</span>
+              <span class="value">
+                <?php foreach (['girl', 'boy'] as $g): ?>
+                  <span class="d-block"><?= esc($config->genders[$g]['many']) ?> <?= $priceHtml($g) ?></span>
+                <?php endforeach; ?>
+              </span>
               <span class="note">Includes a welcome drink and nibbles. Other drinks can be bought at the venue.</span>
             </div>
           </div>
@@ -254,7 +277,7 @@ $attendeeFields = [
                       <?php if ($maxFor[$g] === 0): ?>
                         <strong class="text-danger"><?= esc($label) ?> tickets are sold out.</strong>
                       <?php else: ?>
-                        <strong>&pound;<?= esc($price) ?> each</strong>, up to <?= $max ?> per booking
+                        <?= $priceHtml($g) ?> each, up to <?= $max ?> per booking
                       <?php endif; ?>
                     </div>
                     <?= $fieldError($g . '_tickets') ?>
@@ -340,7 +363,7 @@ $attendeeFields = [
               <div class="xmas-summary" aria-live="polite">
                 <h4 class="xmas-summary-title">Your order</h4>
                 <div id="summaryLines">
-                  <p class="text-muted small mb-0">Tickets are &pound;<?= esc($price) ?> each. Your total is shown on the secure payment page.</p>
+                  <p class="text-muted small mb-0"><?= esc($config->pricesLine()) ?> per ticket. Your total is shown on the secure payment page.</p>
                 </div>
               </div>
 
@@ -396,7 +419,7 @@ $attendeeFields = [
     var form = document.getElementById('connexionsForm');
     if (!form) return; // booking closed
 
-    var price  = <?= json_encode($price) ?>;
+    var price  = <?= json_encode($config->prices) ?>;
     var counts = form.querySelectorAll('.cnx-count');
     var boxes  = form.querySelectorAll('.cnx-attendee');
     var lines  = document.getElementById('summaryLines');
@@ -425,12 +448,12 @@ $attendeeFields = [
         });
       });
 
-      var total = (n.girl + n.boy) * price;
+      var total = n.girl * price.girl + n.boy * price.boy;
       var rows  = '';
       if (n.girl > 0) rows += '<div class="xmas-summary-row"><span>' + plural(n.girl, 'girl ticket', 'girl tickets') +
-        ' &times; ' + money(price) + '</span><span>' + money(n.girl * price) + '</span></div>';
+        ' &times; ' + money(price.girl) + '</span><span>' + money(n.girl * price.girl) + '</span></div>';
       if (n.boy > 0) rows += '<div class="xmas-summary-row"><span>' + plural(n.boy, 'boy ticket', 'boy tickets') +
-        ' &times; ' + money(price) + '</span><span>' + money(n.boy * price) + '</span></div>';
+        ' &times; ' + money(price.boy) + '</span><span>' + money(n.boy * price.boy) + '</span></div>';
 
       if (total === 0) {
         lines.innerHTML = '<p class="text-muted small mb-0">Choose your girl and/or boy tickets above.</p>';

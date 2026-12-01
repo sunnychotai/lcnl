@@ -19,6 +19,9 @@ class FakeStripeService extends StripeService
 
     public bool $failCreates = false;
 
+    /** @var array<string, int> Pence per price ID, so amount_total adds up as Stripe's would. */
+    public array $unitAmounts = [];
+
     public function __construct()
     {
         // No real client: every call goes through the overrides below.
@@ -39,7 +42,10 @@ class FakeStripeService extends StripeService
             'status'         => 'open',
             'payment_status' => 'unpaid',
             'url'            => 'https://checkout.stripe.test/' . $id,
-            'amount_total'   => 3500,
+            'amount_total'   => array_sum(array_map(
+                fn(array $line): int => ($this->unitAmounts[$line['price']] ?? 0) * $line['quantity'],
+                $params['line_items'] ?? []
+            )) ?: 3500,
             'currency'       => 'gbp',
             'payment_intent' => null,
             'metadata'       => $params['metadata'] ?? [],
@@ -68,6 +74,11 @@ class FakeStripeService extends StripeService
         ]);
 
         return $this->sessions[$id];
+    }
+
+    public function expireCheckoutSession(string $id): Session
+    {
+        return Session::constructFrom($this->expire($id));
     }
 
     public function expire(string $id): array
